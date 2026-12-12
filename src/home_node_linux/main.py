@@ -5,7 +5,9 @@ from .config import settings
 from .routes import router
 
 app = FastAPI(title="home-node-linux", version="0.1.0")
+from .ledger_batches import router as ledger_batches_router
 app.include_router(router)
+app.include_router(ledger_batches_router)
 
 
 def run() -> None:
