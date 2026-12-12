@@ -24,3 +24,27 @@ Use `~/Projects/core/db_connection/provision.sh` (with `.venv` active) to create
 cd ~/Projects/home-node-linux
 source .venv/bin/activate
 PG_HOST=localhost PG_PORT=5432 ~/Projects/core/db_connection/provision.sh
+
+## Mobile Sync Recovery
+
+Цепочка: `ledger-android` -> `HomeNode` -> `home-node-linux` (`:8090`) -> БД `ledger` (`processing.mobile_pre_staging` -> триггер -> `processing.pre_staging_transactions`, `source_type = 'ledger_mobile'`).
+
+| Симптом | Причина | Где чинить |
+| --- | --- | --- |
+| `timeout` в `HomeNode` | Не запущен `uvicorn`, сменился IP WSL или нет `portproxy` на `8090` | Перезапустить `.bat` с Reflex (он обновляет `portproxy` и фаервол) |
+| `Address already in use` на `8090` | Висит старый `uvicorn` | `pkill -f home_node_linux.main:app` и заново запустить `.bat` |
+| `500` при приёме батча | Ошибка Vault-профиля `ledger_android`, прав или триггера | Смотреть `/tmp/home-node-linux.log` в WSL |
+| `permission denied` в БД | Триггер потерял `SECURITY DEFINER` или нет `SELECT, INSERT` на `mobile_pre_staging` | Накатывать функцию владельцем схемы `processing` в БД `ledger` |
+| Поля `ledger_mobile` затёрты | В `receipts_processor` пропал фильтр `source_type != 'ledger_mobile'` | Проверить `GET_NEXT_IMPORTED_PRE_STAGING` в `core/receipts_processor/db_utils/db_queries.py` |
+
+### Быстрая проверка в WSL
+
+```bash
+ps aux | grep home_node_linux.main:app | grep -v grep
+tail -n 40 /tmp/home-node-linux.log
+curl -s http://127.0.0
+```
+
+### Аварийный обход без Wi-Fi (USB)
+
+В `cmd` выполнить `adb reverse tcp:8090 tcp:8090` и временно вписать `http://127.0.0.1:8090` в поле URL в `HomeNode`. После возврата на Wi-Fi вернуть `http://<WIN_IP>:8090`.
