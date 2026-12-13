@@ -54,3 +54,11 @@ curl -s http://127.0.0
 - Батч `POST /api/v1/projects/{project}/ledger/batches` принимает опциональный массив `snapshots` из `HomeNode`.
 - Снимки пишутся в `processing.mobile_snapshot_pre_staging` (`ON CONFLICT (snapshot_id) DO NOTHING`, `status = 'pending'`) с вычисляемым `balance = balance_minor / 100`.
 - Последующая сверка и перенос в `public.acc_balance_snapshot_register` выполняются в БД через `processing.process_all_pending_snapshots()`.
+
+## LLM Agent Context Export
+
+- **WSL Project Path:** `~/Projects/home-node-linux`
+- **Downloads Export Command (WSL):**
+```bash
+OUT="/mnt/c/Users/FUJITSU-U745/Downloads/home_node_linux_context.txt"; PROJ="\$HOME/Projects/home-node-linux"; { find "PROJ" -maxdepth 3 -not -path '*/.venv*' -not -path '*/.*'; find "PROJ" -maxdepth 3 -name "*.py" -not -path '*/.venv*' | sort | while read -r f; do echo -e "\n--- FILE: \${f#PROJ/ ---"; cat "f"; done; } > "\(OUT" && wc -l "\)OUT"
+```
