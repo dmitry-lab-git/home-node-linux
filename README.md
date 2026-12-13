@@ -48,3 +48,9 @@ curl -s http://127.0.0
 ### Аварийный обход без Wi-Fi (USB)
 
 В `cmd` выполнить `adb reverse tcp:8090 tcp:8090` и временно вписать `http://127.0.0.1:8090` в поле URL в `HomeNode`. После возврата на Wi-Fi вернуть `http://<WIN_IP>:8090`.
+
+### Приём снимков баланса (`snapshots`)
+
+- Батч `POST /api/v1/projects/{project}/ledger/batches` принимает опциональный массив `snapshots` из `HomeNode`.
+- Снимки пишутся в `processing.mobile_snapshot_pre_staging` (`ON CONFLICT (snapshot_id) DO NOTHING`, `status = 'pending'`) с вычисляемым `balance = balance_minor / 100`.
+- Последующая сверка и перенос в `public.acc_balance_snapshot_register` выполняются в БД через `processing.process_all_pending_snapshots()`.

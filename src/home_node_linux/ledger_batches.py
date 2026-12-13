@@ -124,6 +124,45 @@ def _upsert_receipt(
     return "duplicate" if existing_sha == sha256 else "conflict"
 
 
+
+def _upsert_snapshot(
+    cur: Any,
+    batch_id: str,
+    source_app: str,
+    source_device: str,
+    snapshot_id: UUID,
+    sha256: str,
+    payload: dict[str, Any],
+) -> str:
+    cur.execute(
+        """
+        INSERT INTO processing.mobile_snapshot_pre_staging (
+            batch_id, source_app, source_device, snapshot_id, payload_sha256,
+            account_id, currency_id, balance_minor, snapshot_date, snapshot_time,
+            captured_at, confirmed_at, responsible_id, raw_payload
+        )
+        VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s::jsonb)
+        ON CONFLICT (snapshot_id) DO NOTHING
+        RETURNING id
+        """,
+        (
+            batch_id, source_app, source_device, str(snapshot_id), sha256,
+            str(payload["account_id"]), payload.get("currency_id"), int(payload["balance_minor"]),
+            str(payload["snapshot_date"]), str(payload["snapshot_time"]),
+            str(payload["captured_at"]), payload.get("confirmed_at"),
+            payload.get("responsible_id"), json.dumps(payload),
+        ),
+    )
+    if cur.fetchone() is not None:
+        return "inserted"
+    cur.execute(
+        "SELECT payload_sha256 FROM processing.mobile_snapshot_pre_staging WHERE snapshot_id = %s",
+        (str(snapshot_id),),
+    )
+    existing_sha = cur.fetchone()[0]
+    return "duplicate" if existing_sha == sha256 else "conflict"
+
+
 @router.post("/api/v1/projects/{project}/ledger/batches")
 def ingest_ledger_batch(
     project: str,
@@ -144,29 +183,30 @@ def ingest_ledger_batch(
     uploads = {(u.filename or ""): u.file.read() for u in files}
     draft_results: list[dict[str, str]] = []
     receipt_results: list[dict[str, str]] = []
+    snapshot_results: list[dict[str, str]] = []
     pending_writes: list[tuple[Path, bytes]] = []
     vault_project = PROJECT_VAULT_PROFILES.get(project, project)
 
     with get_cursor(vault_project) as cur:
-        for item in manifest_obj.get("drafts", []):
-            raw_id = str(item.get("draft_id", ""))
+        for item in manifest_obj.get("records", []):
+            raw_id = str(item.get("record_id", ""))
             expected_sha = str(item.get("sha256", "")).lower()
             try:
                 draft_id = UUID(raw_id)
             except ValueError:
-                draft_results.append({"draft_id": raw_id, "sha256": expected_sha, "status": "rejected"})
+                draft_results.append({"record_id": raw_id, "sha256": expected_sha, "status": "rejected"})
                 continue
             raw = uploads.get(str(item.get("path", "")))
             if raw is None or _sha256_hex(raw) != expected_sha:
-                draft_results.append({"draft_id": str(draft_id), "sha256": expected_sha, "status": "rejected"})
+                draft_results.append({"record_id": str(draft_id), "sha256": expected_sha, "status": "rejected"})
                 continue
             try:
                 payload = json.loads(raw.decode("utf-8"))
             except Exception:
-                draft_results.append({"draft_id": str(draft_id), "sha256": expected_sha, "status": "rejected"})
+                draft_results.append({"record_id": str(draft_id), "sha256": expected_sha, "status": "rejected"})
                 continue
             status = _upsert_draft(cur, batch_id, source_app, source_device, draft_id, expected_sha, payload)
-            draft_results.append({"draft_id": str(draft_id), "sha256": expected_sha, "status": status})
+            draft_results.append({"record_id": str(draft_id), "sha256": expected_sha, "status": status})
 
         for item in manifest_obj.get("unlinked_receipts", []):
             raw_id = str(item.get("receipt_id", ""))
@@ -190,7 +230,27 @@ def ingest_ledger_batch(
                 pending_writes.append((target, raw))
             receipt_results.append({"receipt_id": str(receipt_id), "sha256": expected_sha, "status": status})
 
+        for item in manifest_obj.get("snapshots", []):
+            raw_id = str(item.get("snapshot_id") or item.get("draft_id") or "")
+            expected_sha = str(item.get("sha256", "")).lower()
+            try:
+                snap_id = UUID(raw_id)
+            except ValueError:
+                snapshot_results.append({"snapshot_id": raw_id, "sha256": expected_sha, "status": "rejected"})
+                continue
+            raw = uploads.get(str(item.get("path", "")))
+            if raw is None or _sha256_hex(raw) != expected_sha:
+                snapshot_results.append({"snapshot_id": str(snap_id), "sha256": expected_sha, "status": "rejected"})
+                continue
+            try:
+                payload = json.loads(raw.decode("utf-8"))
+                status = _upsert_snapshot(cur, batch_id, source_app, source_device, snap_id, expected_sha, payload)
+            except Exception as exc:
+                print("SNAPSHOT_UPSERT_ERR:", repr(exc), flush=True)
+                status = "rejected"
+            snapshot_results.append({"snapshot_id": str(snap_id), "sha256": expected_sha, "status": status})
+
     for target, raw in pending_writes:
         _write_atomic(target, raw)
 
-    return _ok({"batch_id": batch_id, "drafts": draft_results, "unlinked_receipts": receipt_results})
+    return _ok({"batch_id": batch_id, "records": draft_results, "unlinked_receipts": receipt_results, "snapshots": snapshot_results})
