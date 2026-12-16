@@ -39,11 +39,12 @@ def _sha256_hex(raw: bytes) -> str:
     return hashlib.sha256(raw).hexdigest()
 
 
-def _receipt_target(receipt_id: UUID, ext: str) -> Path:
-    base = Path(os.getenv("HOME_NODE_RECEIPTS_DIR", "/var/lib/home-node-linux/receipts"))
-    base.mkdir(parents=True, exist_ok=True)
+def _receipt_target(receipt_id: UUID, ext: str, is_important: bool = False) -> Path:
+    base = Path(os.getenv("HOME_NODE_RECEIPTS_DIR", "/mnt/c/Personal/Projects/Ingress/receipts_income"))
+    target_dir = (base / "Important") if is_important else base
+    target_dir.mkdir(parents=True, exist_ok=True)
     safe_ext = "".join(ch for ch in ext.lower() if ch.isalnum())[:10] or "bin"
-    return base / f"{receipt_id}.{safe_ext}"
+    return target_dir / f"{receipt_id}.{safe_ext}"
 
 
 def _write_atomic(target: Path, raw: bytes) -> None:
@@ -221,7 +222,8 @@ def ingest_ledger_batch(
             if raw is None or _sha256_hex(raw) != expected_sha:
                 receipt_results.append({"receipt_id": str(receipt_id), "sha256": expected_sha, "status": "rejected"})
                 continue
-            target = _receipt_target(receipt_id, Path(path_str).suffix.lstrip("."))
+            is_imp = bool(item.get("is_important")) or Path(path_str).name.startswith("IMP__")
+            target = _receipt_target(receipt_id, Path(path_str).suffix.lstrip("."), is_important=is_imp)
             status = _upsert_receipt(
                 cur, batch_id, source_app, source_device, receipt_id, expected_sha,
                 str(item.get("mime_type", "application/octet-stream")), str(target), len(raw),

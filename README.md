@@ -62,3 +62,6 @@ curl -s http://127.0.0
 ```bash
 OUT="/mnt/c/Users/FUJITSU-U745/Downloads/home_node_linux_context.txt"; PROJ="\$HOME/Projects/home-node-linux"; { find "PROJ" -maxdepth 3 -not -path '*/.venv*' -not -path '*/.*'; find "PROJ" -maxdepth 3 -name "*.py" -not -path '*/.venv*' | sort | while read -r f; do echo -e "\n--- FILE: \${f#PROJ/ ---"; cat "f"; done; } > "\(OUT" && wc -l "\)OUT"
 ```
+
+## Terminal Output Rule
+- **Rule:** Never print large info blocks or file dumps to terminal stdout; always redirect them to a file in `/mnt/c/Users/FUJITSU-U745/Downloads/`.
