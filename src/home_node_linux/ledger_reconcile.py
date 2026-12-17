@@ -201,7 +201,20 @@ def _fetch_report_data(cur: Any) -> dict[str, Any]:
             }
         )
 
-    return {"accounts": accounts, "pending_snapshots": pending_snapshots}
+    cur.execute("SELECT id::text, verified_at::text, total_accounts_processed, verified_count, total_balance_sum::text, verification_hash, last_tx_code FROM reports.get_verification_log(10)")
+    verification_log = [
+        {
+            "id": v[0],
+            "verified_at": v[1] or "",
+            "total_accounts": v[2],
+            "verified_count": v[3],
+            "total_balance_sum": v[4] or "0",
+            "verification_hash": v[5] or "",
+            "last_tx_code": v[6] or 0,
+        }
+        for v in cur.fetchall()
+    ]
+    return {"accounts": accounts, "pending_snapshots": pending_snapshots, "verification_log": verification_log}
 
 
 @router.get("/api/v1/projects/{project}/ledger/accounts-report")
