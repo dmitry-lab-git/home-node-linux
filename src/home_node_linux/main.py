@@ -8,8 +8,10 @@ app = FastAPI(title="home-node-linux", version="0.1.0")
 from .ledger_batches import router as ledger_batches_router
 app.include_router(router)
 from .ledger_reconcile import router as ledger_reconcile_router
+from .procurement_batches import router as procurement_batches_router
 app.include_router(ledger_batches_router)
 app.include_router(ledger_reconcile_router)
+app.include_router(procurement_batches_router)
 
 
 def run() -> None:
