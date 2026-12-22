@@ -3,6 +3,7 @@ from __future__ import annotations
 import hashlib
 import json
 import os
+import subprocess
 from pathlib import Path
 from typing import Any
 from uuid import UUID
@@ -164,6 +165,32 @@ def _upsert_snapshot(
     return "duplicate" if existing_sha == sha256 else "conflict"
 
 
+
+INGRESS_SCRIPT = "/home/fujitsu-u745/Projects/Ledger/pwa/src/services/cron/jobs/run_doc_ingress.sh"
+
+
+def _trigger_ingress_with_live_log() -> None:
+    try:
+        subprocess.Popen(
+            ["/bin/bash", INGRESS_SCRIPT, "API_HOME_NODE"],
+            start_new_session=True,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+        )
+    except Exception as exc:
+        print("INGRESS_TRIGGER_ERR:", repr(exc), flush=True)
+
+    try:
+        subprocess.Popen(
+            ["/mnt/c/Windows/system32/cmd.exe", "/c", "start", "Doc Ingress Live", "wsl.exe", "bash", "/home/fujitsu-u745/Projects/home-node-linux/scripts/live_log.sh"],
+            start_new_session=True,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+        )
+    except Exception as exc:
+        print("LIVE_LOG_TERM_ERR:", repr(exc), flush=True)
+
+
 @router.post("/api/v1/projects/{project}/ledger/batches")
 def ingest_ledger_batch(
     project: str,
@@ -254,5 +281,11 @@ def ingest_ledger_batch(
 
     for target, raw in pending_writes:
         _write_atomic(target, raw)
+
+    has_new_items = bool(pending_writes) or any(
+        r.get("status") == "inserted" for r in (draft_results + receipt_results + snapshot_results)
+    )
+    if has_new_items:
+        _trigger_ingress_with_live_log()
 
     return _ok({"batch_id": batch_id, "records": draft_results, "unlinked_receipts": receipt_results, "snapshots": snapshot_results})
